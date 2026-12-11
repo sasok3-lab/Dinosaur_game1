@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2D Раннер</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      background: #141824;
+      font-family: system-ui, -apple-system, sans-serif;
+      color: #f1f5f9;
+      user-select: none;
+    }
+    canvas {
+      background: #1e293b;
+      border: 2px solid #38bdf8;
+      border-radius: 10px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      max-width: 100%;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game" width="800" height="320"></canvas>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+
+    const groundY = canvas.height - 50;
+    let score = 0;
+    let bestScore = Number(localStorage.getItem("runnerBest") || 0);
+    let gameOver = false;
+    let speed = 5.5;
+    let spawnTimer = 0;
+    let nextSpawn = 80;
+
+    const player = {
+      x: 80,
+      y: groundY - 40,
+      w: 40,
+      h: 40,
+      vy: 0,
+      gravity: 0.75,
+      jumpPower: -13.5,
+      grounded: true
+    };
+
+    const obstacles = [];
+
+    function jump() {
+      if (gameOver) {
+        resetGame();
+        return;
+      }
+      if (player.grounded) {
+        player.vy = player.jumpPower;
+        player.grounded = false;
+      }
+    }
+
+    function resetGame() {
+      score = 0;
+      speed = 5.5;
+      spawnTimer = 0;
+      nextSpawn = 80;
+      obstacles.length = 0;
+      player.y = groundY - player.h;
+      player.vy = 0;
+      player.grounded = true;
+      gameOver = false;
+    }
+
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "Space" || e.code === "ArrowUp") {
+        e.preventDefault();
+        jump();
+      } else if ((e.key === "r" || e.key === "R" || e.key === "к" || e.key === "К") && gameOver) {
+        resetGame();
+      }
+    });
+
+    canvas.addEventListener("pointerdown", jump);
+
+    function spawnObstacle() {
+      const h = 28 + Math.floor(Math.random() * 26);
+      const w = 22 + Math.floor(Math.random() * 14);
+      obstacles.push({
+        x: canvas.width + 10,
+        y: groundY - h,
+        w,
+        h
+      });
+    }
+
+    function collides(a, b) {
+      return (
+        a.x < b.x + b.w &&
+        a.x + a.w > b.x &&
+        a.y < b.y + b.h &&
+        a.y + a.h > b.y
+      );
+    }
+
+    function update() {
+      if (gameOver) return;
+
+      score += 0.15;
+      speed = Math.min(13, 5.5 + score * 0.012);
+
+      // Физика игрока
+      player.vy += player.gravity;
+      player.y += player.vy;
+
+      if (player.y >= groundY - player.h) {
+        player.y = groundY - player.h;
+        player.vy = 0;
+        player.grounded = true;
+      }
+
+      // Спавн препятствий
+      spawnTimer++;
+      if (spawnTimer >= nextSpawn) {
+        spawnObstacle();
+        spawnTimer = 0;
+        nextSpawn = Math.max(48, Math.floor(95 - speed * 3 + Math.random() * 35));
+      }
+
+      // Движение препятствий и проверка столкновений
+      for (let i = obstacles.length - 1; i >= 0; i--) {
+        const obs = obstacles[i];
+        obs.x -= speed;
+
+        if (collides(player, obs)) {
+          gameOver = true;
+          const finalScore = Math.floor(score);
+          if (finalScore > bestScore) {
+            bestScore = finalScore;
+            localStorage.setItem("runnerBest", String(bestScore));
+          }
+          break;
+        }
+
+        if (obs.x + obs.w < -20) {
+          obstacles.splice(i, 1);
+        }
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Земля
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(0, groundY, canvas.width, canvas.height - groundY);
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, groundY);
+      ctx.lineTo(canvas.width, groundY);
+      ctx.stroke();
+
+      // Игрок
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillRect(player.x, player.y, player.w, player.h);
+
+      // Препятствия
+      ctx.fillStyle = "#f43f5e";
+      for (const obs of obstacles) {
+        ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
+      }
+
+      // Счёт
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "bold 18px system-ui, sans-serif";
+      ctx.textAlign = "right";
+      ctx.fillText(`Очки: ${Math.floor(score)}   Рекорд: ${bestScore}`, canvas.width - 20, 32);
+
+      // Подсказка в начале
+      if (score < 1 && !gameOver) {
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = "15px system-ui, sans-serif";
+        ctx.textAlign = "left";
+        ctx.fillText("Пробел / ↑ / клик — прыжок", 20, 32);
+      }
+
+      // Экран окончания игры
+      if (gameOver) {
+        ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.fillStyle = "#f8fafc";
+        ctx.textAlign = "center";
+        ctx.font = "bold 32px system-ui, sans-serif";
+        ctx.fillText("Игра окончена", canvas.width / 2, canvas.height / 2 - 14);
+
+        ctx.font = "17px system-ui, sans-serif";
+        ctx.fillStyle = "#cbd5e1";
+        ctx.fillText("Лошара😂😂😂😂", canvas.width / 2, canvas.height / 2 + 22);
+      }
+    }
+
+    function loop() {
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    loop();
+  </script>
+</body>
+</html>
